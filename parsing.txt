@@ -1,0 +1,109 @@
+import os
+import json
+import requests
+from bs4 import BeautifulSoup
+from dotenv import load_dotenv
+
+
+def parse_books_data(category_path: str, output_filename: str = "books.json"):
+    """
+    Kiritilgan kategoriya bo'yicha Books to Scrape saytidan
+    kitoblar ma'lumotlarini parsing qiladi va JSON faylga saqlaydi.
+    """
+       load_dotenv()
+    URL = os.getenv("URL")
+    HOST = os.getenv("HOST")
+
+    if not URL or not HOST:
+        print("Xatolik: .env faylida URL yoki HOST topilmadi!")
+        return
+
+    
+    rating_map = {
+        "One": "1/5",
+        "Two": "2/5",
+        "Three": "3/5",
+        "Four": "4/5",
+        "Five": "5/5"
+    }
+
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    }
+
+    target_url = f"{URL}{category_path}"
+
+    try:
+        
+        response = requests.get(target_url, headers=headers, timeout=10)
+        response.raise_for_status()
+    except requests.exceptions.RequestException as e:
+        print(f"Saytga ulanishda xatolik yuz berdi: {e}")
+        return
+
+    soup = BeautifulSoup(response.text, "html.parser")
+    
+    
+    blocks = soup.find_all("article", class_="product_pod")
+
+    data = []
+
+    for block in blocks:
+       
+        title_tag = block.find("h3").find("a") if block.find("h3") else None
+        title = title_tag.get("title") if title_tag and title_tag.get("title") else "Noma'lum"
+
+        
+        price_tag = block.find("p", class_="price_color")
+        price = price_tag.get_text(strip=True) if price_tag else "Noma'lum"
+
+       
+        rating = "Noma'lum"
+        p_tag = block.find("p", class_="star-rating")
+        if p_tag:
+            classes = p_tag.get("class", [])
+            for cls in classes:
+                if cls in rating_map:
+                    rating = rating_map[cls]
+                    break
+
+        
+        stock_tag = block.find("p", class_="instock availability")
+        availability = stock_tag.get_text(strip=True) if stock_tag else "Noma'lum"
+
+        
+        img_tag = block.find("img")
+        image_url = "Noma'lum"
+        if img_tag and img_tag.get("src"):
+            raw_img_src = img_tag.get("src").replace("../", "")
+            image_url = f"https://books.toscrape.com/{raw_img_src}"
+
+
+        product_link = "Noma'lum"
+        if title_tag and title_tag.get("href"):
+            raw_href = title_tag.get("href").replace("../", "")
+            product_link = f"{HOST}{raw_href}"
+
+
+        data.append({
+            "title": title,
+            "price": price,
+            "rating": rating,
+            "availability": availability,
+            "image": image_url,
+            "product_link": product_link
+        })
+
+   
+    with open(output_filename, "w", encoding="utf-8") as file:
+        json.dump(data, file, indent=4, ensure_ascii=False)
+
+    print(f"Parsing muvaffaqiyatli yakunlandi! {len(data)} ta obyekt '{output_filename}' fayliga saqlandi.")
+
+
+if __name__ == "__main__":
+   
+    parse_books_data("travel_2/index.html", output_filename="travel_books.json")
+    
+
+    parse_books_data("sequential-art_5/index.html", output_filename="sequential_art.json")
